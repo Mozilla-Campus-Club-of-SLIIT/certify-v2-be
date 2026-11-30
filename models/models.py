@@ -29,6 +29,18 @@ class AddCertificateRequestModel(BaseModel):
 	notes: str | None = None
 
 
+class BulkRecipientModel(BaseModel):
+	recipient_name: str
+	recipient_email: str
+
+
+class BulkAddCertificateRequestModel(BaseModel):
+	template_id: int
+	recipients: list[BulkRecipientModel] = Field(..., min_length=1)
+	event_name: str | None = None
+	event_date: str | None = None
+
+
 class RevokeCertificateRequestModel(BaseModel):
 	revoked: bool
 	reason: str | None = None

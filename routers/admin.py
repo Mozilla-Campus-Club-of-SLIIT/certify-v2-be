@@ -1,7 +1,25 @@
 from typing import Annotated
 from fastapi import APIRouter, Depends, File, Form, UploadFile, HTTPException, status
-from models.models import AddCertificateRequestModel, AddTemplateRequestModel, RevokeCertificateRequestModel, AddBadgeTemplateRequestModel, AddBadgeRequestModel
-from services.database import add_badge, add_badge_template, add_certificate, add_template, get_all_templates, get_all_certificates, revoke_certificate, get_all_badge_templates, get_all_badges
+from models.models import (
+    AddCertificateRequestModel,
+    BulkAddCertificateRequestModel,
+    AddTemplateRequestModel,
+    RevokeCertificateRequestModel,
+    AddBadgeTemplateRequestModel,
+    AddBadgeRequestModel,
+)
+from services.database import (
+    add_badge,
+    add_badge_template,
+    add_certificate,
+    add_certificates_bulk,
+    add_template,
+    get_all_templates,
+    get_all_certificates,
+    revoke_certificate,
+    get_all_badge_templates,
+    get_all_badges,
+)
 from services.storage import upload_template, upload_badge
 from utils.auth import verify_admin
 
@@ -63,6 +81,38 @@ def admin_add_certificate(request: AddCertificateRequestModel):
         "ok": True,
         "message": "Certificate added successfully",
         "certificate": certificate,
+    }
+
+
+@router.post("/certificates/bulk")
+@router.post("/add/certificates/bulk", include_in_schema=False)
+def admin_add_certificates_bulk(request: BulkAddCertificateRequestModel):
+    try:
+        certificates = add_certificates_bulk(request)
+    except ValueError as e:
+        if "not found" in str(e).lower():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=str(e),
+            )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Internal server error",
+        )
+
+    certificate_ids = [c["certificate_id"] for c in certificates]
+
+    return {
+        "ok": True,
+        "message": f"Successfully issued {len(certificates)} certificates",
+        "total": len(certificates),
+        "certificate_ids": certificate_ids,
+        "certificates": certificates,
     }
 
 @router.get("/templates")
