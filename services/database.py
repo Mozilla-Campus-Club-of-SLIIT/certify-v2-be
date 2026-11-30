@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 from models.models import (
 	AddCertificateRequestModel,
+	BulkAddCertificateRequestModel,
 	AddTemplateRequestModel,
 	RevokeCertificateRequestModel,
 	AddBadgeRequestModel,
@@ -61,6 +62,45 @@ def add_certificate(request: AddCertificateRequestModel) -> dict:
 		raise ValueError("Failed to insert certificate record")
 
 	return response.data[0]
+
+
+def add_certificates_bulk(request: BulkAddCertificateRequestModel) -> list[dict]:
+	client = get_supabase_client()
+
+	template_resp = (
+		client.table("templates")
+		.select("id")
+		.eq("id", request.template_id)
+		.limit(1)
+		.execute()
+	)
+	if not template_resp.data:
+		raise ValueError(f"Template with id={request.template_id} not found")
+
+	payloads = []
+	seen_ids = set()
+
+	for recipient in request.recipients:
+		cert_id = generate_certificate_id()
+		while cert_id in seen_ids:
+			cert_id = generate_certificate_id()
+		seen_ids.add(cert_id)
+
+		payload = {
+			"certificate_id": cert_id,
+			"template_id": request.template_id,
+			"recipient_name": recipient.recipient_name,
+			"recipient_email": recipient.recipient_email,
+			"event_name": request.event_name,
+			"event_date": request.event_date,
+		}
+		payloads.append(payload)
+
+	response = client.table("certificates").insert(payloads).execute()
+	if not response.data:
+		raise ValueError("Failed to insert certificate records")
+
+	return response.data
 
 
 def get_certificate_by_certificate_id(certificate_id: str) -> dict:
