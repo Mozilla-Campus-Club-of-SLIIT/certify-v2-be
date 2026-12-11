@@ -1,10 +1,63 @@
 import io
 import re
+import threading
+from collections import OrderedDict
 
 import httpx
 from PyPDF2 import PdfReader, PdfWriter
 from reportlab.lib import colors
 from reportlab.pdfgen import canvas
+
+
+class TemplateCache:
+    """Thread-safe LRU cache for template PDF bytes, keyed by URL."""
+
+    def __init__(self, max_entries: int):
+        self._max_entries = max_entries
+        self._data: OrderedDict[str, bytes] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, key: str) -> bytes | None:
+        with self._lock:
+            if key not in self._data:
+                return None
+            self._data.move_to_end(key)  # mark as most recently used
+            return self._data[key]
+
+    def set(self, key: str, value: bytes) -> None:
+        with self._lock:
+            self._data[key] = value
+            self._data.move_to_end(key)
+            while len(self._data) > self._max_entries:
+                self._data.popitem(last=False)  # evict least recently used
+
+    def invalidate(self, key: str) -> None:
+        with self._lock:
+            self._data.pop(key, None)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._data.clear()
+
+
+TEMPLATE_CACHE = TemplateCache(max_entries=32)
+
+
+def invalidate_template(template_url: str) -> None:
+    """Drop a cached template. Call this whenever a template's file changes."""
+    TEMPLATE_CACHE.invalidate(template_url)
+
+
+def _fetch_template(template_url: str) -> bytes:
+    cached = TEMPLATE_CACHE.get(template_url)
+    if cached is not None:
+        return cached
+
+    response = httpx.get(template_url, timeout=30)
+    response.raise_for_status()  # failed downloads are never cached
+
+    TEMPLATE_CACHE.set(template_url, response.content)
+    return response.content
 
 
 def _normalize_hex(value: str) -> str:
@@ -33,10 +86,9 @@ def generate_certificate_pdf_bytes(
     font_size: float,
     font_color: str | None,
 ) -> bytes:
-    response = httpx.get(template_url, timeout=30)
-    response.raise_for_status()
+    template_bytes = _fetch_template(template_url)
 
-    reader = PdfReader(io.BytesIO(response.content))
+    reader = PdfReader(io.BytesIO(template_bytes))
     writer = PdfWriter()
 
     first_page = reader.pages[0]
