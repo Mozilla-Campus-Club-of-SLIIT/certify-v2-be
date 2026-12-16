@@ -33,7 +33,7 @@ router = APIRouter(
 @router.post("/add/template")
 async def admin_add_template(
     template: Annotated[UploadFile, File(...)],
-    font_size: Annotated[str, Form(...)],
+    font_size: Annotated[float, Form(gt=0)],
     font_color: Annotated[str, Form(pattern=r'^#(?:[0-9a-fA-F]{3}){1,2}$')],
     name_x_pos: Annotated[int, Form(...)],
     name_y_pos: Annotated[int, Form(...)],
@@ -62,7 +62,22 @@ async def admin_add_template(
         notes=notes,
     )
     upload_result = await upload_template(template)
-    db_record = add_template(upload_result["public_url"], request_data)
+    try:
+        db_record = add_template(upload_result["public_url"], request_data)
+    except Exception as exc:
+        # Don't leave an orphaned file in storage when the record can't be saved.
+        try:
+            from services.supabase_client import get_supabase_client
+            from config import SUPABASE_BUCKET
+            get_supabase_client().storage.from_(SUPABASE_BUCKET).remove(
+                [upload_result["file_path"]]
+            )
+        except Exception:
+            pass
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to save template record. Uploaded file removed.",
+        ) from exc
 
     return {
         "ok": True,
@@ -161,6 +176,11 @@ def admin_revoke_certificate(
         certificate = revoke_certificate(certificate_id, request, revoked_by)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to update certificate",
+        ) from exc
 
     return {
         "ok": True,

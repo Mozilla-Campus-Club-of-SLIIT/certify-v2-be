@@ -1,8 +1,12 @@
+import logging
+
 from fastapi import APIRouter, HTTPException, Response
 
 from models.models import CertificateVerificationResponseModel
 from services.certificate_pdf import generate_certificate_pdf_bytes
 from services.database import get_certificate_by_certificate_id, get_template_by_id
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/certificate",
@@ -93,4 +97,9 @@ def preview_certificate(certificate_id: str):
             },
         )
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        # This endpoint is public: log the cause, don't send it to the caller.
+        logger.exception("Certificate preview failed for %s", certificate_id)
+        raise HTTPException(
+            status_code=400,
+            detail="Certificate preview could not be generated",
+        ) from exc

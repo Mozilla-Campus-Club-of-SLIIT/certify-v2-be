@@ -165,7 +165,7 @@ def revoke_certificate(certificate_id: str, request: RevokeCertificateRequestMod
 	)
 
 	if not response.data:
-		raise ValueError("Failed to update certificate record")
+		raise RuntimeError("Failed to update certificate record")
 
 	audit_logger.info(
 		"certificate.revoke",
@@ -182,7 +182,15 @@ def revoke_certificate(certificate_id: str, request: RevokeCertificateRequestMod
 
 def get_all_templates() -> list[dict]:
 	client = get_supabase_client()
-	response = client.table("templates").select("id, template_name, created_at, issuer_name, event_name, notes, url").execute()
+	response = (
+		client.table("templates")
+		.select(
+			"id, template_name, template_for, created_at, issuer_name, event_name, notes, url, "
+			"font_size, font_color, name_x_pos, name_y_pos"
+		)
+		.order("created_at", desc=True)
+		.execute()
+	)
 
 	if not response.data:
 		return []
@@ -201,7 +209,10 @@ def get_all_badge_templates() -> list[dict]:
 
 def get_all_certificates(template_id: int | None = None, recipient_email: str | None = None) -> list[dict]:
 	client = get_supabase_client()
-	query = client.table("certificates").select("id, certificate_id, created_at, template_id, recipient_name, recipient_email, issuer_name, revoked, revoked_at, revoked_by, revoke_reason")
+	query = client.table("certificates").select(
+		"id, certificate_id, created_at, template_id, recipient_name, recipient_email, issuer_name, "
+		"event_name, event_date, course_name, revoked, revoked_at, revoked_by, revoke_reason"
+	)
 
 	if template_id is not None:
 		query = query.eq("template_id", template_id)
@@ -209,7 +220,7 @@ def get_all_certificates(template_id: int | None = None, recipient_email: str | 
 	if recipient_email is not None:
 		query = query.eq("recipient_email", recipient_email)
 
-	response = query.execute()
+	response = query.order("created_at", desc=True).execute()
 
 	if not response.data:
 		return []

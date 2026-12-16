@@ -10,11 +10,32 @@ from utils.badge_id import generate_badge_id
 ALLOWED_BADGE_CONTENT_TYPES = ["image/png", "image/jpeg"]
 CHUNK_SIZE = 1024 * 1024
 
+# File signatures. The Content-Type header comes from the client (browsers
+# derive it from the file extension), so the bytes are checked as well.
+PDF_SIGNATURE = b"%PDF-"
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+JPEG_SIGNATURE = b"\xff\xd8\xff"
+
+
+def is_pdf(data: bytes) -> bool:
+    # The PDF spec allows a little junk before the header; readers look in the first 1KB.
+    return PDF_SIGNATURE in data[:1024]
+
+
+def is_png_or_jpeg(data: bytes) -> bool:
+    return data.startswith(PNG_SIGNATURE) or data.startswith(JPEG_SIGNATURE)
+
+
 async def upload_template(file: UploadFile) -> dict:
     client = get_supabase_client()
     storage = client.storage.from_(SUPABASE_BUCKET)
 
     file_bytes = await read_upload_with_limit(file)
+    if not is_pdf(file_bytes):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Template file is not a valid PDF.",
+        )
     suffix = Path(file.filename or "template").suffix
     file_path = f"{uuid4().hex}{suffix}"
 
@@ -43,6 +64,11 @@ async def upload_badge(file: UploadFile) -> dict:
     storage = client.storage.from_(SUPABASE_BADGE_BUCKET)
 
     file_bytes = await read_upload_with_limit(file)
+    if not is_png_or_jpeg(file_bytes):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Badge file is not a valid PNG or JPEG image.",
+        )
     suffix = Path(file.filename or "badge").suffix
     file_path = f"{generate_badge_id()}{suffix}"
 
